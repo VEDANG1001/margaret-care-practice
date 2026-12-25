@@ -1,0 +1,133 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Practice chat with Margaret</title>
+<style>
+:root{--bg:#eae6f0;--card:#fff;--ink:#202033;--me:#dcd4fb;--brand:#4b3f8f;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#14131c;--card:#24222f;--ink:#eeedf5;--me:#3d3470;--brand:#6a5cc0}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;max-width:34rem;margin:0 auto;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+header{display:flex;gap:.6rem;align-items:center;padding:.6rem;background:var(--brand);color:#fff}
+.av{width:2.6rem;height:2.6rem;border-radius:50%;background:#fff;color:#4b3f8f;display:grid;place-items:center;font-weight:700}
+header div:nth-child(2){flex:1}header small{display:block;opacity:.85}
+#log{flex:1;overflow-y:auto;padding:.8rem;display:flex;flex-direction:column;gap:.4rem}
+#log p{margin:0;max-width:82%;align-self:flex-start;background:var(--card);padding:.5rem .8rem;border-radius:0 .8rem .8rem .8rem;white-space:pre-wrap}
+#log p.student{align-self:flex-end;background:var(--me);border-radius:.8rem 0 .8rem .8rem}
+#log p.coach{align-self:stretch;max-width:100%;border-radius:.8rem;border-top:4px solid var(--brand)}
+#log p::after{content:attr(data-time);display:block;text-align:right;font-size:.7rem;opacity:.6}
+#trustbox{padding:0 .8rem;font-size:.85rem}#showtrust{flex:none}#bar{width:40%;height:1rem;vertical-align:middle}
+#checks{margin:0;padding:0 .8rem;font-size:.85rem}
+#status{margin:0;padding:0 .8rem;font-size:.85rem}
+.row{display:flex;gap:.4rem;padding:.4rem .6rem}
+button,input,select{font:inherit;border:0;border-radius:1.5rem;padding:.6rem .9rem;background:var(--card);color:var(--ink)}
+input{flex:1;min-width:0}button{cursor:pointer}button:disabled{opacity:.4}
+#talk,#send{background:var(--brand);color:#fff}
+</style>
+<header><div class="av" id="face" role="img" aria-label="Margaret's mood">😐</div><div><select id="person" aria-label="Resident"><option value="margaret">Margaret, 82</option><option value="george">George, 79</option><option value="kamala">Kamala, 85</option><option value="david">David, 80</option></select><small id="task">Fictional. Help Margaret with her shower.</small></div>
+<select id="lang" aria-label="Language"><option value="en-IN">English</option><option value="hi-IN">हिन्दी</option><option value="gu-IN">ગુજરાતી</option><option value="es-ES">Español</option><option value="fr-FR">Français</option><option value="ja-JP">日本語</option><option value="de-DE">Deutsch</option></select></header>
+<div class="row"><select id="level" aria-label="Difficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select><button id="hint">💡 Hint</button></div>
+<p id="checks"></p>
+<div id="trustbox"><label><input type="checkbox" id="showtrust" checked> Trust meter</label>
+<div id="meter"><meter id="bar" min="0" max="10" low="4" high="7" optimum="9" value="4" aria-label="Trust out of 10"></meter> <span id="reason" role="status">Trust 4/10</span></div></div>
+<div id="log" aria-live="polite"></div>
+<p id="status" role="status">Tap the mic, speak, then tap again.</p>
+<div class="row"><input id="typed" aria-label="Message" placeholder="Type a message"><button id="talk" aria-label="Start speaking">🎤</button><button id="send">Send</button></div>
+<div class="row"><button id="end">End and get feedback</button><button id="save">⬇ Report</button><button onclick="location.reload()">Start again</button></div>
+<script>
+const $ = id => document.getElementById(id);
+const tasks = { margaret: ['Margaret', 'with her shower'], george: ['George', 'take his morning tablets'], kamala: ['Kamala', 'eat some lunch'], david: ['David', 'walk to the lounge'] };
+const who = () => tasks[$('person').value] || tasks.margaret;
+function showTrust(value, change, why) {
+  $('bar').value = value;
+  $('reason').textContent = 'Trust ' + value + '/10' + (change ? (change > 0 ? '  ▲ ' : '  ▼ ') + Math.abs(change) : '') + (why ? ' · ' + why : '');
+}
+const done = { introduced: false, permission: false, choice: false }, turns = [];
+const labels = { introduced: 'Introduced yourself', permission: 'Asked permission', choice: 'Offered a choice' };
+function showChecks() { $('checks').textContent = Object.keys(labels).map(k => (done[k] ? '✅ ' : '⬜ ') + labels[k]).join('  '); }
+showChecks();
+let history = [], trust = 4, cost = 0, busy = false, over = false, heard = '', listening = false;
+
+function add(who, text) {
+  const p = document.createElement('p');
+  p.className = who; p.textContent = text; p.dataset.time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); $('log').append(p); p.scrollIntoView({ block: 'nearest' });
+}
+function say(text, asMargaret) {
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = $('lang').value;
+  const voice = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith(u.lang.slice(0, 2)));
+  if (voice) u.voice = voice;
+  else if (speechSynthesis.getVoices().length) $('status').textContent = 'No voice for this language on this device. Read the reply above.'; u.rate = asMargaret ? .85 : 1; u.pitch = !asMargaret ? 1.1 : ['george', 'david'].includes($('person').value) ? .7 : .9;
+  speechSynthesis.speak(u);
+}
+function lock(on) { busy = on; ['talk', 'send', 'end'].forEach(i => $(i).disabled = on || over); }
+async function post(url, data) {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+  const d = await r.json();
+  if (d.error) throw new Error(d.error);
+  cost += d.cost; return d;
+}
+async function turn(text) {
+  text = text.trim();
+  if (!text || busy || over) return;
+  lock(true); add('student', text); history.push({ who: 'student', text });
+  $('status').textContent = who()[0] + ' is thinking…';
+  try {
+    const start = performance.now();
+    const d = await post('/chat', { history, trust, lang: $('lang').value, level: $('level').value, person: $('person').value });
+    const secs = ((performance.now() - start) / 1000).toFixed(1);
+    if (d.distress) { over = true; add('coach', d.reply); $('status').textContent = 'Role-play ended.'; say(d.reply, false); }
+    else {
+      turns.push(`${trust} → ${d.trust}  “${text}”: ${d.why || ''}`);
+      Object.keys(done).forEach(k => done[k] = done[k] || d[k] === true); showChecks();
+      $('level').disabled = $('person').disabled = true; $('face').textContent = d.trust < 4 ? '😟' : d.trust < 7 ? '😐' : '🙂';
+      showTrust(d.trust, d.trust - trust, d.why);
+      trust = d.trust; history.push({ who: 'margaret', text: d.reply }); add('margaret', d.reply);
+      $('status').textContent = who()[0] + ' seems ' + (trust < 4 ? 'upset.' : trust < 7 ? 'unsure.' : 'at ease.') + ' Replied in ' + secs + ' s.';
+      say(d.reply, true);
+    }
+  } catch (e) {
+    history.pop(); $('log').lastChild.remove(); $('typed').value = text;
+    $('status').textContent = 'Could not send: ' + e.message;
+  }
+  lock(false);
+}
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) {
+  const rec = new SR();
+  rec.continuous = true; // continuous, so patient pauses don't cut the student off
+  rec.onresult = e => { heard = [...e.results].map(r => r[0].transcript).join(' '); $('status').textContent = 'Heard: ' + heard; };
+  rec.onerror = e => $('status').textContent = 'Microphone problem (' + e.error + '). You can type instead.';
+  rec.onend = () => { listening = false; $('talk').textContent = '🎤'; turn(heard); heard = ''; };
+  $('talk').onclick = () => {
+    if (listening) return rec.stop();
+    speechSynthesis.cancel(); heard = ''; rec.lang = $('lang').value; rec.start(); listening = true;
+    $('talk').textContent = '⏹ Send'; $('status').textContent = 'Listening…';
+  };
+} else { $('talk').hidden = true; $('status').textContent = 'Voice input needs Chrome or Edge. You can type instead.'; }
+
+const typed = () => { const t = $('typed').value; $('typed').value = ''; turn(t); };
+$('send').onclick = typed;
+$('typed').onkeydown = e => { if (e.key === 'Enter') typed(); };
+$('person').onchange = () => $('task').textContent = 'Fictional. Help ' + who()[0] + (who()[0] === 'Margaret' ? ' ' : ' to ') + who()[1] + '.';
+$('level').onchange = () => { trust = { easy: 6, normal: 4, hard: 2 }[$('level').value]; showTrust(trust); };
+$('showtrust').onchange = () => $('meter').hidden = !$('showtrust').checked;
+$('hint').onclick = () => $('status').textContent = 'Hint: ' + (!done.introduced ? 'Say hello and your name.' : !done.permission ? 'Ask before you help.' : !done.choice ? 'Offer a choice, such as now or a bit later.' : 'Ask what is worrying them, and reassure them.');
+$('save').onclick = () => {
+  if (!history.length) return $('status').textContent = 'Nothing to save yet.';
+  const chat = [...$('log').children].map(p => (p.className === 'margaret' ? who()[0] : p.className).toUpperCase() + ': ' + p.textContent).join('\n\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([$('checks').textContent + '\n\n' + chat], { type: 'text/plain;charset=utf-8' }));
+  a.download = 'margaret-report.txt'; a.click();
+};
+$('end').onclick = async () => {
+  if (!history.length) return $('status').textContent = 'Say something to ' + who()[0] + ' first.';
+  lock(true); speechSynthesis.cancel(); $('status').textContent = 'Writing your feedback…';
+  try {
+    const d = await post('/feedback', { history, person: $('person').value });
+    over = true; add('coach', d.text);
+    if (turns.length) add('coach', 'Turning points (trust out of 10)\n\n' + turns.join('\n'));
+    $('status').textContent = 'Session complete. Estimated model cost: $' + cost.toFixed(4);
+  } catch (e) { $('status').textContent = 'Feedback failed: ' + e.message; }
+  lock(false);
+};
+</script>
